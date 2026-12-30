@@ -319,9 +319,8 @@ export async function slozi(korijen, opcije = {}) {
  */
 export async function dodajUPopis(korijen, ime, yt) {
   const { zbirka, omoti, popisPut } = putovi(korijen);
-  const prije = stari(popisPut);
   const id = ime.replace(/\.mp3$/i, "");
-  const nova = unos(zbirka, ime, prije[id]);
+  const nova = unos(zbirka, ime, stari(popisPut)[id]);
 
   /* Oznaka se inače čita iz komentara u samoj datoteci. Preuzimač je zna
      unaprijed, pa je predaje: bez nje ne bi bilo ni omota. */
@@ -330,7 +329,10 @@ export async function dodajUPopis(korijen, ime, yt) {
   if (nova.yt) await omot(omoti, nova.yt);
   nova.omot = nova.yt && existsSync(join(omoti, nova.yt + ".jpg")) ? "omoti/" + nova.yt + ".jpg" : "";
 
-  const pjesme = Object.values(prije).filter((p) => p.id !== id);
+  /* Popis se čita tek sada, poslije zadnjeg `await`: preuzimač radi tri pjesme
+     odjednom, pa bi popis pročitan prije dohvata omota izbrisao onu koju je
+     druga u međuvremenu upisala. */
+  const pjesme = Object.values(stari(popisPut)).filter((p) => p.id !== id);
   pjesme.push(nova);
   zapisi(popisPut, pjesme);
   /* I popis adresa, da nova pjesma odmah stigne i na objavljenu stranicu. */

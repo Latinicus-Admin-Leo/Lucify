@@ -59,7 +59,7 @@ const NAJDULJE_IME = 120;
  *
  * @param {string} s
  */
-function imeZaDatoteku(s) {
+export function imeZaDatoteku(s) {
   let n = String(s || "")
     /* eslint-disable-next-line no-control-regex */
     .replace(/[\u0000-\u001f\u007f]/g, "")
@@ -110,7 +110,7 @@ function koliko(bajtova) {
  * @param {string} o.ulaz @param {string} o.omot prazno ako ga nema
  * @param {any} o.p pjesma iz popisa @param {string} o.izlaz
  */
-function argumentiOznake({ ulaz, omot, p, izlaz }) {
+export function argumentiOznake({ ulaz, omot, p, izlaz }) {
   return [
     "-hide_banner",
     "-loglevel",

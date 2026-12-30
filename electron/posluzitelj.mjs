@@ -36,9 +36,10 @@ const VRSTE = {
  * @param {string} opcije.dist mapa s gotovim buildom
  * @param {string} opcije.zbirka mapa u kojoj stoji `Glazba/Zvuk` i `alati/`
  * @param {() => void} [opcije.jelovnik] otvori sustavski jelovnik
+ * @param {() => void} [opcije.mobitel] pripremi pjesme za mobitel i otvori prozore
  * @returns {Promise<{ adresa: string, zatvori: () => void }>}
  */
-export function pokreniPosluzitelj({ dist, zbirka, jelovnik }) {
+export function pokreniPosluzitelj({ dist, zbirka, jelovnik, mobitel }) {
   const glazba = zbirkaRukovatelj(zbirka);
   const preuzmi = preuzimacRukovatelj(zbirka);
   const stanje = stanjeRukovatelj(zbirka);
@@ -49,6 +50,13 @@ export function pokreniPosluzitelj({ dist, zbirka, jelovnik }) {
        Node.ju je zatvorena, pa pita ovuda, kao i za sve ostalo. */
     if (jelovnik && req.method === "POST" && (req.url || "").split("?")[0] === "/jelovnik") {
       jelovnik();
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+
+    if (mobitel && req.method === "POST" && (req.url || "").split("?")[0] === "/mobitel") {
+      mobitel();
       res.statusCode = 204;
       res.end();
       return;

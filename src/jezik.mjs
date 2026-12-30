@@ -40,6 +40,16 @@ const EN = {
   "Zbirka na uređaju": "Collection on this device",
   "Dodaj pjesmu": "Add a song",
   Jezik: "Language",
+  "Na mobitel": "To phone",
+  "S računala: spoji mobitel USB-om, u Lucifyju na računalu stisni „Na mobitel” i povuci pjesme.":
+    "From the computer: connect the phone by USB, press “To phone” in Lucify on the computer and drag the songs over.",
+  "Pjesme s računala": "Songs from the computer",
+  "Spoji mobitel USB-om i na njemu dopusti prijenos datoteka.":
+    "Connect the phone by USB and allow file transfer on it.",
+  "U Lucifyju na računalu stisni „Na mobitel”.": "In Lucify on the computer, press “To phone”.",
+  "Povuci pjesme iz lijevoga prozora u desni. Ovdje se pojave same.":
+    "Drag the songs from the left window to the right one. They show up here by themselves.",
+  "Drugi način: datoteka ili mapa": "Another way: a file or a folder",
   "Na engleski": "In English",
   "Na hrvatski": "In Croatian",
 
@@ -65,6 +75,8 @@ const EN = {
   "Ništa za „": "Nothing for “",
   "Hrvatske pjesme": "Croatian songs",
   "Sve ostale pjesme": "All other songs",
+  "BFL zvukovi": "BFL sounds",
+  "BFL glazba": "BFL music",
   Mapa: "Folder",
   "Premjesti u Hrvatske pjesme": "Move to Croatian songs",
   "Premjesti u Sve ostale pjesme": "Move to All other songs",
@@ -133,6 +145,8 @@ const EN = {
   Nasumično: "Shuffle",
   "Ponavljaj popis": "Repeat playlist",
   "Ponavljaj pjesmu": "Repeat song",
+  "Ponavljaj ovu pjesmu": "Repeat this song",
+  "Pjesma se ponavlja": "Repeating this song",
   "Ponavljanje isključeno": "Repeat off",
   Glasnoća: "Volume",
   Utišaj: "Mute",

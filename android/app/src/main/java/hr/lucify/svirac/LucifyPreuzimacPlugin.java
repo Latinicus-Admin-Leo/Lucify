@@ -55,6 +55,16 @@ public class LucifyPreuzimacPlugin extends Plugin {
 
     @Override
     public void load() {
+        if (getActivity() != null) primiDijeljenje(getActivity().getIntent());
+    }
+
+    /**
+     * Python i ffmpeg dižu se tek kad zatreba pjesma s YouTubea. Prije su se
+     * dizali pri svakom otvaranju, baš dok se Lucify crta, pa je i zbog njih na
+     * slabijem mobitelu otvaranje zapinjalo.
+     */
+    private synchronized Future<?> pripremi() {
+        if (priprema != null) return priprema;
         final Context kontekst = getContext().getApplicationContext();
         priprema = niti.submit(() -> {
             try {
@@ -66,13 +76,13 @@ public class LucifyPreuzimacPlugin extends Plugin {
             }
             return null;
         });
-        if (getActivity() != null) primiDijeljenje(getActivity().getIntent());
+        return priprema;
     }
 
     /** Baca ako priprema nije uspjela, s porukom koja se smije pokazati. */
     private void cekajPripremu() throws Exception {
         try {
-            priprema.get();
+            pripremi().get();
         } catch (java.util.concurrent.ExecutionException e) {
             Throwable uzrok = e.getCause() != null && e.getCause().getCause() != null ? e.getCause().getCause() : e.getCause();
             throw new Exception("yt-dlp se nije dao pripremiti: " + (uzrok != null ? uzrok.getMessage() : ""));

@@ -21,6 +21,8 @@ import { pokreniPosluzitelj } from "./posluzitelj.mjs";
 import { procitajStanje } from "../scripts/stanje.mjs";
 import { windowsBrani } from "./zapreka.mjs";
 import { izvezi, izveziZip } from "../scripts/izvezi.mjs";
+import { odaberiPopise, odabraniPopisi, pripremi } from "../scripts/mobitel.mjs";
+import { otvoriProzore, procitajMobitel } from "./mobitel.mjs";
 
 /* `electron-updater` je CommonJS, pa iz njega izlazi jedan predmet, a ne
    imenovani izvozi. Odatle ovaj rastav. */
@@ -272,6 +274,7 @@ async function otvori() {
     dist: path.join(korijenPrograma, "dist"),
     zbirka,
     jelovnik: otvoriJelovnik,
+    mobitel: () => naMobitel(zbirka),
   });
 
   prozor = new BrowserWindow({
@@ -397,6 +400,80 @@ async function izvozZaMobitel(zbirka) {
     await dialog.showMessageBox(prozor, {
       type: "warning",
       message: "Izvoz nije uspio.",
+      detail: String((greska && /** @type {any} */ (greska).message) || greska),
+    });
+  } finally {
+    izvozTece = false;
+  }
+}
+
+/**
+ * „Na mobitel”: nađi spojeni mobitel, složi ono što još nema i otvori dva
+ * prozora, pjesme lijevo i mobitel desno. Povuče se sve, i to je to.
+ *
+ * @param {string} zbirka
+ */
+async function naMobitel(zbirka) {
+  if (izvozTece || !prozor) return;
+  izvozTece = true;
+  const kamo = path.join(zbirka, "Za mobitel");
+  try {
+    /* 2 je neodređeni napredak: mobitel s mnogo pjesama odgovara nekoliko sekunda. */
+    prozor.setProgressBar(2);
+    let m = await procitajMobitel();
+    while (!m.nadeno) {
+      prozor.setProgressBar(-1);
+      const { response } = await dialog.showMessageBox(prozor, {
+        type: "info",
+        message: m.uredaja ? "Mobitel je spojen, ali Lucify na njemu ne vidim." : "Spoji mobitel USB-om.",
+        detail: m.uredaja
+          ? "Otključaj mobitel i na njemu dopusti pristup podatcima. Ako Lucify ondje još nije otvaran, otvori ga jednom."
+          : "Otključaj ga, i kad mobitel pita, dopusti prijenos datoteka.",
+        buttons: ["Pokušaj opet", "Odustani"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response !== 0 || !prozor) return;
+      prozor.setProgressBar(2);
+      m = await procitajMobitel();
+    }
+
+    const r = await pripremi({
+      korijen: zbirka,
+      kamo,
+      naMobitelu: m.imena || [],
+      stanje: procitajStanje(zbirka),
+      naNapredak: (n) => {
+        if (prozor) prozor.setProgressBar(n.ukupno ? n.gotovo / n.ukupno : 1);
+      },
+    });
+    if (!prozor) return;
+    prozor.setProgressBar(-1);
+
+    if (!r.novih && !r.popisi) {
+      await dialog.showMessageBox(prozor, {
+        type: r.greske.length ? "warning" : "info",
+        message: r.greske.length ? "Neke pjesme nisu izašle." : "Mobitel već ima sve.",
+        detail: r.greske.length ? r.greske.slice(0, 8).join("\n") : "Svih " + r.ukupno + " pjesama je na njemu.",
+      });
+      return;
+    }
+    await otvoriProzore(kamo);
+    await dialog.showMessageBox(prozor, {
+      type: "info",
+      message: r.novih ? "Novih pjesama: " + r.novih + "." : "Novi su samo popisi.",
+      detail:
+        "Lijevo su pjesme, desno je mobitel.\n\n" +
+        "Klikni u lijevi prozor, pritisni Ctrl+A i sve povuci u desni. " +
+        "Lucify na mobitelu ih pokupi sam." +
+        (r.greske.length ? "\n\nNije izašlo: " + r.greske.length + "." : ""),
+    });
+  } catch (greska) {
+    if (!prozor) return;
+    prozor.setProgressBar(-1);
+    await dialog.showMessageBox(prozor, {
+      type: "warning",
+      message: "Priprema za mobitel nije uspjela.",
       detail: String((greska && /** @type {any} */ (greska).message) || greska),
     });
   } finally {
@@ -605,6 +682,13 @@ function otvoriJelovnik() {
 function slozJelovnik(zbirka, liste = []) {
   /* `&` je u jelovniku na Windowsima znak za prečac, pa se udvostruči. */
   const oznaka = (/** @type {string} */ naslov) => naslov.replace(/&/g, "&&");
+  const zaMobitel = odabraniPopisi(zbirka);
+  /* Popis se kvačicom doda ili makne; bez ijednoga ide opet cijela zbirka. */
+  const birajZaMobitel = (/** @type {string | null} */ id) => {
+    const bili = odabraniPopisi(zbirka) || [];
+    odaberiPopise(zbirka, id === null ? null : bili.includes(id) ? bili.filter((x) => x !== id) : [...bili, id]);
+    osvjeziJelovnik().catch(() => {});
+  };
   jelovnik = Menu.buildFromTemplate([
     {
       label: "Lucify",
@@ -631,6 +715,25 @@ function slozJelovnik(zbirka, liste = []) {
           },
         },
         { type: "separator" },
+        { label: "Na mobitel, USB-om…", click: () => naMobitel(zbirka) },
+        {
+          label: "Što ide na mobitel",
+          submenu: [
+            {
+              label: "Cijela zbirka",
+              type: "checkbox",
+              checked: !zaMobitel,
+              click: () => birajZaMobitel(null),
+            },
+            { type: "separator" },
+            ...liste.map((l) => ({
+              label: oznaka(l.naslov) + " (" + l.pjesme.length + ")",
+              type: /** @type {"checkbox"} */ ("checkbox"),
+              checked: !!zaMobitel && zaMobitel.includes(l.id),
+              click: () => birajZaMobitel(l.id),
+            })),
+          ],
+        },
         {
           label: "Izvoz za mobitel",
           submenu: [

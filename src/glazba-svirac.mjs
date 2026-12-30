@@ -11,7 +11,7 @@
  * Ovdje nema ničega iz `glazba.css`, jer ova datoteka ne crta ništa.
  */
 
-import { ANDROID, KORIJEN, omotAdresa, pustiAdresu, zvukAdresa } from "./glazba-izvor.mjs";
+import { ANDROID, KORIJEN, dohvatiOmot, pustiAdresu, zvukAdresa } from "./glazba-izvor.mjs";
 
 /* Dosadašnji uvoznici uzimaju `KORIJEN` odavde, pa ostaje gdje je i bio. Sama
    vrijednost sada stoji uz ostalo što zna gdje zbirka jest. */
@@ -355,18 +355,25 @@ function objaviPjesmu() {
   if (ANDROID) {
     if (!sada) return;
     const p = sada;
-    androidSesija().then((m) => m.objavi({ naslov: p.naslov, izvodac: p.izvodac, omot: omotAdresa(p.omot) }));
+    Promise.all([androidSesija(), dohvatiOmot(p.omot, true)]).then(([m, omot]) => {
+      if (sada === p) m.objavi({ naslov: p.naslov, izvodac: p.izvodac, omot });
+    });
     return;
   }
   if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !sada) return;
-  try {
+  const p = sada;
+  const natpisi = (/** @type {string} */ omot) => {
     navigator.mediaSession.metadata = new window.MediaMetadata({
-      title: sada.naslov,
-      artist: sada.izvodac,
+      title: p.naslov,
+      artist: p.izvodac,
       album: "Lucify",
-      artwork: omotAdresa(sada.omot)
-        ? [{ src: omotAdresa(sada.omot), sizes: "512x512", type: "image/jpeg" }]
-        : [],
+      artwork: omot ? [{ src: omot, sizes: "512x512", type: "image/jpeg" }] : [],
+    });
+  };
+  try {
+    natpisi("");
+    dohvatiOmot(p.omot, true).then((omot) => {
+      if (omot && sada === p) natpisi(omot);
     });
     navigator.mediaSession.setActionHandler("play", () => prekidac());
     navigator.mediaSession.setActionHandler("pause", () => prekidac());
@@ -783,6 +790,13 @@ export function prigusi() {
 export function postaviMijesaj(v) {
   mijesaj = v;
   if (v) promijesaj(red.length, na);
+  spremiPostavke();
+  osvjezi();
+}
+
+/** Tipka „Ponavljaj ovu pjesmu”: jedan pritisak uključi, drugi isključi. */
+export function prebaciPonavljanjePjesme() {
+  ponovi = ponovi === "jedna" ? "ne" : "jedna";
   spremiPostavke();
   osvjezi();
 }

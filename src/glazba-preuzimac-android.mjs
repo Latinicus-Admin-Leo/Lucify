@@ -115,6 +115,10 @@ function spremiste() {
  * @param {string} oznaka
  */
 async function izZbirke(oznaka) {
+  const mapa = await import("./glazba-mapa-android.mjs");
+  await mapa.ucitaj();
+  const uMapi = mapa.nadiSnimku(oznaka);
+  if (uMapi) return uMapi;
   const { dajPopis, oznakeSnimaka } = await spremiste();
   const [popis, ima] = await Promise.all([dajPopis(), oznakeSnimaka()]);
   const pjesme = (popis && popis.pjesme) || [];

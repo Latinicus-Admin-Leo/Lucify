@@ -118,32 +118,13 @@ export async function oznakeSnimaka() {
 
 /* ---------- omoti ---------- */
 
-/**
- * Svi omoti odjednom, složeni po imenu kakvo stoji u popisu
- * (`omoti/ETxmCCsMoD0.jpg`).
- *
- * Uzimaju se skupno, a snimke jedna po jedna, i to namjerno: omot je stotinjak
- * kilobajta i treba odmah, u svakom retku popisa; snimka je četiri megabajta i
- * treba tek kad se pusti.
- *
- * @returns {Promise<Map<string, Blob>>}
- */
-export async function sviOmoti() {
-  /** @type {Map<string, Blob>} */
-  const m = new Map();
+/** Jedan omot, kad ga prikaz doista crta. @param {string} ime @returns {Promise<Blob | null>} */
+export async function omotZa(ime) {
   try {
-    const s = await ured(OMOTI, "readonly");
-    const [kljucevi, slike] = await Promise.all([
-      zahtjev(s.getAllKeys()),
-      zahtjev(s.getAll()),
-    ]);
-    (kljucevi || []).forEach((/** @type {any} */ k, /** @type {number} */ i) => {
-      if (slike[i]) m.set(String(k), slike[i]);
-    });
+    return (await zahtjev((await ured(OMOTI, "readonly")).get(ime))) || null;
   } catch {
-    /* prazna mapa je valjan odgovor: Lucify tada crta slovo */
+    return null;
   }
-  return m;
 }
 
 /** Imena svih omota koji su ovdje, onakva kakva stoje u popisu. @returns {Promise<Set<string>>} */
@@ -429,6 +410,34 @@ export async function ukloni(id) {
     });
   }
   return oslobodeno;
+}
+
+/**
+ * Pjesme koje na mobitelu već stoje i u mapi van iz baze, da ista snimka ne
+ * zauzima mjesto dvaput. Snimka u mapi mora biti barem približno jednako
+ * velika: ona koja se s računala još kopira ne smije izgurati dobru.
+ *
+ * @param {Map<string, number>} velicine oznaka pjesme → veličina snimke u mapi
+ * @returns {Promise<number>} koliko ih je otišlo
+ */
+export async function makniDvojnike(velicine) {
+  const popis = await dajPopis();
+  if (!popis || !Array.isArray(popis.pjesme)) return 0;
+  /** @type {Set<string>} */
+  const van = new Set();
+  for (const id of await oznakeSnimaka()) {
+    const uMapi = velicine.get(id);
+    if (uMapi && uMapi >= (await zbrojiVelicine(ZVUK, [id])) * 0.9) van.add(id);
+  }
+  if (!van.size) return 0;
+  const ostale = popis.pjesme.filter((/** @type {any} */ p) => !van.has(p.id));
+  const trebaju = new Set(ostale.map((/** @type {any} */ p) => p.omot));
+  const omoti = popis.pjesme
+    .filter((/** @type {any} */ p) => van.has(p.id) && p.omot && !trebaju.has(p.omot))
+    .map((/** @type {any} */ p) => p.omot);
+  await spremiPopis({ ...popis, pjesme: ostale, police: police(ostale) });
+  await pocisti({ snimke: [...van], omoti });
+  return van.size;
 }
 
 /**

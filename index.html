@@ -26,7 +26,12 @@
     <title>Lucify</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Vidi se odmah, dok se program tek čita; prvi prikaz ga zamijeni. -->
+    <div id="root">
+      <div style="position: fixed; inset: 0; display: grid; place-items: center; background: #0a0a0b">
+        <img src="/lucify.svg" alt="" width="64" height="64" />
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

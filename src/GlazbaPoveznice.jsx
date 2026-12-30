@@ -3,7 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
 import { jezikStanje, prevoditelj } from "./jezik.mjs";
 import { adresaSnimke } from "./glazba-veze.mjs";
 import { KORIJEN } from "./glazba-svirac.mjs";
-import { omotAdresa } from "./glazba-izvor.mjs";
+import Slika from "./Slika.jsx";
 
 /**
  * Okvir „Poveznice”: cijela zbirka ispisana kao gole YouTube adrese, u
@@ -221,8 +221,8 @@ export default function GlazbaPoveznice({ pjesme, naZatvori }) {
                 <li key={v.adresa + i}>
                   <span className="gpbr">{od + i + 1}</span>
                   <span className="gpomot">
-                    {v.omot && omotAdresa(v.omot) ? (
-                      <img src={omotAdresa(v.omot)} alt="" loading="lazy" />
+                    {v.omot ? (
+                      <Slika ime={v.omot} />
                     ) : (
                       <span>{String(v.naslov || "?").trim().charAt(0).toUpperCase()}</span>
                     )}

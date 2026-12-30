@@ -10,7 +10,7 @@ import {
   uvezi,
   visak,
 } from "./glazba-spremiste.mjs";
-import { zatvoriOmote } from "./glazba-izvor.mjs";
+import { ANDROID, zatvoriOmote } from "./glazba-izvor.mjs";
 import { jezikStanje, pjesama, prevoditelj, recenicaViska } from "./jezik.mjs";
 
 /**
@@ -24,9 +24,10 @@ import { jezikStanje, pjesama, prevoditelj, recenicaViska } from "./jezik.mjs";
  * Uvozi se **jednom**, i onda više nikad: poslije toga Lucify radi bez mreže i
  * bez upaljenog računala.
  *
- * @param {{ naZatvori: () => void, naUvezeno: (ishod?: any) => void }} props
+ * @param {{ ukupno: number, naZatvori: () => void, naUvezeno: (ishod?: any) => void }} props
+ *   `ukupno` je broj pjesama u prikazu, s onima iz mape, kojih u bazi nema
  */
-export default function GlazbaUvoz({ naZatvori, naUvezeno }) {
+export default function GlazbaUvoz({ ukupno, naZatvori, naUvezeno }) {
   const jezik = useSyncExternalStore(jezikStanje.prati, jezikStanje.stanje, jezikStanje.stanje);
   const t = useMemo(() => prevoditelj(jezik), [jezik]);
 
@@ -173,24 +174,35 @@ export default function GlazbaUvoz({ naZatvori, naUvezeno }) {
           </button>
         </div>
 
-        <p className="uz">
-          {t(
-            "Zbirka stoji na ovom uređaju i nigdje drugdje. Mapu slaže Lucify za računalo, naredbom",
-          )}{" "}
-          <code>npm run izvezi</code>
-          {t("; prenesi je ovamo i odaberi je ovdje. Poslije toga glazba svira i bez mreže.")}
-        </p>
+        {ANDROID ? (
+          <div className="uz gusb">
+            <b>{t("Pjesme s računala")}</b>
+            <ol>
+              <li>{t("Spoji mobitel USB-om i na njemu dopusti prijenos datoteka.")}</li>
+              <li>{t("U Lucifyju na računalu stisni „Na mobitel”.")}</li>
+              <li>{t("Povuci pjesme iz lijevoga prozora u desni. Ovdje se pojave same.")}</li>
+            </ol>
+          </div>
+        ) : (
+          <p className="uz">
+            {t(
+              "Zbirka stoji na ovom uređaju i nigdje drugdje. Mapu slaže Lucify za računalo, naredbom",
+            )}{" "}
+            <code>npm run izvezi</code>
+            {t("; prenesi je ovamo i odaberi je ovdje. Poslije toga glazba svira i bez mreže.")}
+          </p>
+        )}
 
         {/* Što uređaj trenutačno ima. Dvije mjere, jer odgovaraju na dva
             različita pitanja: koliko je pjesama došlo i koliko je mjesta
             ostalo. */}
         <div className="guredaj">
           <div className="guredajmjera">
-            <b>{stanje ? stanje.uZbirci : "—"}</b>
+            <b>{ANDROID ? ukupno : stanje ? stanje.uZbirci : "—"}</b>
             <span>
-              {stanje && stanje.uPopisu && stanje.uZbirci < stanje.uPopisu
+              {!ANDROID && stanje && stanje.uPopisu && stanje.uZbirci < stanje.uPopisu
                 ? (jezik === "en" ? "of " + stanje.uPopisu + " on the list" : "od " + stanje.uPopisu + " iz popisa")
-                : (stanje ? pjesama(stanje.uZbirci, jezik) : pjesama(0, jezik)) + (jezik === "en" ? " on this device" : " na uređaju")}
+                : pjesama(ANDROID ? ukupno : stanje ? stanje.uZbirci : 0, jezik) + (jezik === "en" ? " on this device" : " na uređaju")}
             </span>
           </div>
           <div className="guredajmjera">
@@ -238,7 +250,8 @@ export default function GlazbaUvoz({ naZatvori, naUvezeno }) {
             </p>
           </div>
         ) : (
-          <>
+          <details className="gdruginacin" open={!ANDROID}>
+            <summary hidden={!ANDROID}>{t("Drugi način: datoteka ili mapa")}</summary>
             {/* Datoteka je prva, jer je jedna i jednaka na svakom sustavu:
                 izvoz je složi, a ovdje je dosta jedan pritisak — i na iPhoneu,
                 koji za mape ne zna. Mapa ostaje za onoga koji je izvezao mapu. */}
@@ -264,7 +277,7 @@ export default function GlazbaUvoz({ naZatvori, naUvezeno }) {
               označi sve u mapi, zajedno s <code>popis.json</code>. Na iPhoneu mapa se ne da
               odabrati.
             </p>
-          </>
+          </details>
         )}
 
         {/* Polja su skrivena, a ne stilizirana: preglednik ih crta svaki na
@@ -324,7 +337,7 @@ export default function GlazbaUvoz({ naZatvori, naUvezeno }) {
         {/* Zbirka koju preglednik smije počistiti nije zbirka. Na Androidu
             dodavanje na početni zaslon obično presudi, a na iPhoneu je to
             jedino što uopće pomaže. */}
-        {stanje && !stanje.trajno && !ugradena ? (
+        {stanje && !stanje.trajno && !ugradena && !ANDROID ? (
           <p className="gdsitno guredajsavjet">
             Dodaj Lucify na početni zaslon. Preglednik tada zbirku drži trajnom; inače je
             smije počistiti sam, ako se dugo ne otvori.

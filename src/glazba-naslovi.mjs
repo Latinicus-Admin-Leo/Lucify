@@ -197,6 +197,8 @@ export function police(pjesme) {
   /** @type {Map<string, any[]>} */
   const poIzvodacu = new Map();
   for (const p of pjesme) {
+    /* Zvukovi igre imaju svoju glavnu mapu, pa ne dobivaju i police izvođača. */
+    if (p.jezik === "bfl" || p.jezik === "bflglazba") continue;
     /* Grupira se po prvom izvođaču, a ne po cijelom potpisu. U potpisu stoje i
        gosti, pa bi „Disko Warp” i „Disko Warp, Kick, Punch” bile dvije police
        od kojih nijedna nema dovoljno pjesama, iako je izvođač isti. */

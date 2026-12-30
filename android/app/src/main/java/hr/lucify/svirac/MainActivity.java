@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         /* Vlastiti dodatak mora biti prijavljen prije nego što se most digne. */
         registerPlugin(LucifyPreuzimacPlugin.class);
+        registerPlugin(LucifyMapaPlugin.class);
         super.onCreate(savedInstanceState);
 
         /* Od Androida 13 obavijest svirača traži dopuštenje. Glazba svira i bez

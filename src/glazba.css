@@ -799,16 +799,12 @@
 .gredak.pjesma:hover {
   background: rgba(255, 255, 255, 0.07);
 }
-/* Redak koji je daleko izvan pogleda preglednik ne slaže i ne crta, nego mu
-   samo drži mjesto. U zbirci od pet stotina pjesama to je razlika između
-   popisa koji se otvara odmah i popisa koji pri svakom otvaranju zapne.
-
-   Mjera je 40, a ne 54, jer vrijedi za sadržaj, bez `padding`a. Sa 54 je
-   nacrtani redak narastao na 68, pa su se retci pomicali čim bi ih preglednik
-   nacrtao, a popis koji prati pjesmu promašivao bi je za pola zaslona. */
+/* Redaka izvan pogleda nema u stranici (`Retci.jsx`), pa svaki mora biti jednako
+   visok: po toj se visini računa gdje koji stoji. */
 .gredak.pjesma {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 40px;
+  height: 54px;
+  box-sizing: border-box;
+  contain: layout paint style;
 }
 /* Broj retka i trokut stoje jedno preko drugoga, a ne jedno umjesto drugoga,
    jer se širina stupca inače mijenjala pri prijelazu miša i cijeli je popis
@@ -2135,6 +2131,37 @@ a.gdodajtipka {
   display: none;
 }
 
+/* „Ponavljaj ovu pjesmu”: u ploči „Sad svira” i u otvorenom sviraču. U donjoj
+   traci ga nema, jer ondje već stoji mala tipka ponavljanja. */
+.gponovipjesmu {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  padding: 9px 16px 9px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--crta);
+  background: var(--ploca-vis);
+  color: var(--tekst);
+  font-size: 13px;
+  flex: none;
+}
+.gponovipjesmu:hover {
+  color: var(--zeleno);
+}
+.gponovipjesmu[aria-pressed="true"] {
+  background: var(--zeleno);
+  border-color: var(--zeleno);
+  color: #000;
+  font-weight: 600;
+}
+.gpanel .gponovipjesmu {
+  margin-top: 12px;
+}
+.gsvirac .gponovipjesmu {
+  display: none;
+}
+
 @media (max-width: 760px) {
   /* --- zaglavlje popisa --- */
   /* Omot ide u sredinu i naraste, kao u glazbenim programima na telefonu:
@@ -2279,7 +2306,8 @@ a.gdodajtipka {
     grid-template-areas:
       "sada"
       "crta"
-      "tipke";
+      "tipke"
+      "ponovi";
     align-content: center;
     gap: 0;
     margin: 0;
@@ -2388,6 +2416,12 @@ a.gdodajtipka {
     width: 26px;
     height: 26px;
   }
+  .gsvirac.puni .gponovipjesmu {
+    display: inline-flex;
+    grid-area: ponovi;
+    justify-self: center;
+    margin-top: 20px;
+  }
 
   /* Prazan svirac ne treba kartice: dok nista ne svira, mjesto pripada
      popisu. Na stolnom racunalu traka ostaje, jer ondje drzi i glasnocu. */
@@ -2461,4 +2495,19 @@ a.gdodajtipka {
 .gjeziktipka:hover {
   background: var(--ploca-vis);
   color: var(--zeleno);
+}
+
+/* ---------- pjesme s računala, na Androidu ---------- */
+
+.gusb ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+.gdruginacin summary {
+  cursor: pointer;
+  color: var(--blijedo);
+  font-size: 13px;
+  padding: 4px 0 10px;
 }

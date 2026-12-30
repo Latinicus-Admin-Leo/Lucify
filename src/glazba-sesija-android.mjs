@@ -37,14 +37,15 @@ export function vezi(svirac) {
 }
 
 /**
- * Omot kao `data:` adresa. Na uređaju je omot `blob:`, a ta adresa vrijedi
- * samo unutar stranice, pa je Java ne bi mogla otvoriti.
+ * Omot kao `data:` adresa. Na uređaju je omot `blob:` ili datoteka kroz
+ * Capacitorovu adresu, a obje vrijede samo unutar stranice, pa ih Java ne bi
+ * mogla otvoriti.
  *
  * @param {string} adresa
  * @returns {Promise<string>}
  */
 async function uTekst(adresa) {
-  if (!adresa || adresa.slice(0, 5) !== "blob:") return adresa;
+  if (!adresa || adresa.slice(0, 5) === "data:") return adresa;
   const slika = await (await fetch(adresa)).blob();
   return new Promise((vrati) => {
     const citac = new FileReader();

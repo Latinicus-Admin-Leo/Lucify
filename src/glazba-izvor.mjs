@@ -43,6 +43,20 @@ function spremiste() {
   return ucitano;
 }
 
+/**
+ * Mapa s pjesmama, samo na Androidu. Uvozi se jednom, pri otvaranju zbirke, i
+ * ostaje ovdje, da adresa omota stigne bez čekanja.
+ *
+ * @type {typeof import("./glazba-mapa-android.mjs") | null}
+ */
+let mapa = null;
+async function otvoriMapu() {
+  if (!ANDROID) return null;
+  if (!mapa) mapa = await import("./glazba-mapa-android.mjs");
+  await mapa.ucitaj();
+  return mapa;
+}
+
 /* ---------- snimke ---------- */
 
 /**
@@ -58,6 +72,7 @@ function spremiste() {
 export async function zvukAdresa(p) {
   if (!p) return "";
   if (!NA_UREDAJU) return KORIJEN + "glazba/" + p.datoteka;
+  if (ANDROID && mapa && mapa.nadi(p.id)) return mapa.zvuk(p.id);
   const { zvukZa } = await spremiste();
   const snimka = await zvukZa(p.id);
   return snimka ? URL.createObjectURL(snimka) : "";
@@ -77,40 +92,94 @@ export function pustiAdresu(adresa) {
 /* ---------- omoti ---------- */
 
 /**
- * Omoti se, za razliku od snimaka, drže otvoreni cijelo vrijeme: svaki redak
- * popisa crta svoj, pa bi ih se inače tražilo pri svakom prikazu, a prikaz mora
- * moći nacrtati odmah, bez čekanja.
+ * Omoti s uređaja otvaraju se jedan po jedan, kad ih prikaz zatraži. Mali,
+ * smanjeni za redak popisa, ostaju otvoreni; velikih se drži tek nekoliko, jer
+ * je svaki raspakiran tri i pol megabajta.
  *
  * @type {Map<string, string>}
  */
-const omoti = new Map();
-
-/**
- * Otvori sve omote s uređaja. Zove se jednom, pošto popis stigne, a prije nego
- * što se preda prikazu, da prvi prikaz već ima što nacrtati.
- */
-export async function pripremiOmote() {
-  if (!NA_UREDAJU) return;
-  zatvoriOmote();
-  const { sviOmoti } = await spremiste();
-  for (const [ime, slika] of await sviOmoti()) omoti.set(ime, URL.createObjectURL(slika));
-}
+const mali = new Map();
+/** @type {Map<string, string>} */
+const veliki = new Map();
+const NAJVISE_VELIKIH = 8;
+/** Mjera maloga omota, u točkama: za sličicu od 40 do 48 točaka na gustom zaslonu. */
+const MJERA_MALOGA = 144;
+/** @type {Map<string, Promise<string>>} */
+const uDohvatu = new Map();
 
 /** Poslije novoga uvoza stare adrese više ne vrijede. */
 export function zatvoriOmote() {
-  for (const a of omoti.values()) pustiAdresu(a);
-  omoti.clear();
+  for (const a of [...mali.values(), ...veliki.values()]) pustiAdresu(a);
+  mali.clear();
+  veliki.clear();
+  uDohvatu.clear();
 }
 
 /**
- * Adresa omota, onakva kakva ide u `<img src>`. Namjerno je **bez čekanja**:
- * prikaz je već ima spremnu, jer su omoti otvoreni prije njega.
+ * Adresa omota ako je već poznata, bez čekanja; inače prazno, pa je dohvati
+ * `dohvatiOmot`. Gdje ima poslužitelja, poznata je uvijek.
  *
  * @param {string} [ime] ime kakvo stoji u popisu, `omoti/ETxmCCsMoD0.jpg`
+ * @param {boolean} [velik]
  */
-export function omotAdresa(ime) {
+export function omotAdresa(ime, velik = false) {
   if (!ime) return "";
-  return NA_UREDAJU ? omoti.get(ime) || "" : KORIJEN + "glazba/" + ime;
+  if (!NA_UREDAJU) return KORIJEN + "glazba/" + ime;
+  if (ANDROID && mapa && ime.startsWith("mapa/")) return mapa.omot(ime, velik);
+  return (velik ? veliki : mali).get(ime) || "";
+}
+
+/** Slika smanjena i izrezana u kvadrat, kakva stoji u popisu. @param {Blob} slika @returns {Promise<Blob>} */
+async function smanji(slika) {
+  const b = await createImageBitmap(slika);
+  const s = Math.min(b.width, b.height);
+  const c = Math.min(MJERA_MALOGA, s);
+  const platno = document.createElement("canvas");
+  platno.width = c;
+  platno.height = c;
+  const k = /** @type {CanvasRenderingContext2D} */ (platno.getContext("2d"));
+  k.imageSmoothingQuality = "high";
+  k.drawImage(b, (b.width - s) / 2, (b.height - s) / 2, s, s, 0, 0, c, c);
+  b.close();
+  return new Promise((vrati) => platno.toBlob((x) => vrati(x || slika), "image/jpeg", 0.84));
+}
+
+/** @param {string} ime @param {boolean} velik */
+async function otvoriOmot(ime, velik) {
+  const { omotZa } = await spremiste();
+  const slika = await omotZa(ime);
+  if (!slika) return "";
+  return URL.createObjectURL(velik ? slika : await smanji(slika).catch(() => slika));
+}
+
+/** @param {string} ime @param {boolean} [velik] @returns {Promise<string>} */
+export function dohvatiOmot(ime, velik = false) {
+  const odmah = omotAdresa(ime, velik);
+  if (odmah || !ime) return Promise.resolve(odmah);
+  const kljuc = (velik ? "v:" : "m:") + ime;
+  const vec = uDohvatu.get(kljuc);
+  if (vec) return vec;
+  /** @type {Promise<string>} */
+  const posao = otvoriOmot(ime, velik)
+    .catch(() => "")
+    .then((a) => {
+      /* Dok se slika otvarala, uvoz je mogao zatvoriti sve stare. */
+      if (uDohvatu.get(kljuc) !== posao) {
+        pustiAdresu(a);
+        return "";
+      }
+      uDohvatu.delete(kljuc);
+      if (!a) return "";
+      (velik ? veliki : mali).set(ime, a);
+      if (veliki.size > NAJVISE_VELIKIH) {
+        const [najstariji, stara] = [...veliki][0];
+        veliki.delete(najstariji);
+        pustiAdresu(stara);
+      }
+      return a;
+    });
+  uDohvatu.set(kljuc, posao);
+  return posao;
 }
 
 /* ---------- uklanjanje ---------- */
@@ -124,9 +193,8 @@ export function omotAdresa(ime) {
  */
 export async function ukloniPjesmu(id) {
   if (NA_UREDAJU) {
+    if (ANDROID && mapa) await mapa.ukloni(id);
     const { ukloni } = await spremiste();
-    /* Omoti se ovdje ne zatvaraju: popis se poslije uklanjanja čita iznova, a
-       `pripremiOmote()` pritom zatvori sve stare adrese sama. */
     await ukloni(id);
     return;
   }
@@ -168,17 +236,63 @@ export async function samoDostupno(popis) {
   return { ...popis, pjesme, police };
 }
 
+/** Zbirka iz baze: uvezeno datotekom i preuzeto na samom uređaju. */
+async function zbirkaBaze() {
+  const { dajPopis } = await spremiste();
+  const popis = await dajPopis();
+  return popis ? await samoDostupno(popis) : { pjesme: [], police: [] };
+}
+
 /**
  * Cijela zbirka ovoga uređaja, spremna za prikaz. Ondje gdje ima poslužitelja
  * vraća `null`, jer je popis tada obična datoteka koju Lucify dohvati sam.
+ *
+ * Na Androidu su izvora dva: mapa u koju se pjesme povlače s računala, i baza.
+ * Ista pjesma na oba mjesta broji se jednom, i vrijedi ona iz mape.
  *
  * @returns {Promise<any>}
  */
 export async function zbirkaUredaja() {
   if (!NA_UREDAJU) return null;
-  const { dajPopis } = await spremiste();
-  const popis = await dajPopis();
-  if (!popis) return { pjesme: [], police: [] };
-  await pripremiOmote();
-  return await samoDostupno(popis);
+  const [m, izBaze] = await Promise.all([otvoriMapu(), zbirkaBaze()]);
+  const izMape = m ? m.dajPjesme() : [];
+  if (!m || !izMape.length) return izBaze;
+  const { police } = await import("./glazba-naslovi.mjs");
+  const pjesme = [...izMape, ...izBaze.pjesme.filter((/** @type {any} */ p) => !m.nadi(p.id))];
+  const popisi = m.dajPopise();
+  return {
+    ...izBaze,
+    pjesme,
+    police: police(pjesme),
+    ...(popisi && Array.isArray(popisi.liste) ? { popisi } : {}),
+  };
+}
+
+/**
+ * Javi kad se u mapi nešto promijeni. Kad je pregledana do kraja, iz baze se
+ * makne ono što u mapi već stoji: ista snimka dvaput samo zauzima mjesto.
+ *
+ * @param {() => void} naPromjenu @param {() => string} svira oznaka pjesme koja je u sviraču
+ * @returns {() => void} odjava
+ */
+export function pratiMapu(naPromjenu, svira) {
+  if (!ANDROID) return () => {};
+  let odjava = () => {};
+  let ziv = true;
+  otvoriMapu().then((m) => {
+    if (!ziv || !m) return;
+    odjava = m.prati(async (gotovo) => {
+      if (gotovo) {
+        const { makniDvojnike } = await spremiste();
+        const velicine = new Map(m.dajPjesme().map((p) => [String(p.id), Number(p.velicina) || 0]));
+        velicine.delete(svira());
+        await makniDvojnike(velicine).catch(() => {});
+      }
+      naPromjenu();
+    });
+  });
+  return () => {
+    ziv = false;
+    odjava();
+  };
 }

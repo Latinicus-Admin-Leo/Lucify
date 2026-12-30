@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,16 +33,19 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Smartphone,
   Volume1,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import * as svirac from "./glazba-svirac.mjs";
 import { KORIJEN, mmss, odbroj } from "./glazba-svirac.mjs";
-import { ANDROID, NA_UREDAJU, omotAdresa, ukloniPjesmu, zbirkaUredaja } from "./glazba-izvor.mjs";
+import { ANDROID, NA_UREDAJU, pratiMapu, ukloniPjesmu, zbirkaUredaja } from "./glazba-izvor.mjs";
 import { premjestiPolicu, slozi, spojiListe, spojiStanje, stoOdlazi } from "./glazba-liste.mjs";
 import { odrediJezike } from "./glazba-mape.mjs";
 import { adresaSnimke } from "./glazba-veze.mjs";
+import Retci from "./Retci.jsx";
+import Slika from "./Slika.jsx";
 import Znak from "./Znak.jsx";
 import { jezikStanje, pjesama, prevoditelj } from "./jezik.mjs";
 import "./glazba.css";
@@ -136,6 +140,9 @@ const KLJUC_POREDAK = "lucijanka.glazba.poredak";
 /* Širine lijevoga i desnoga stupca. One su stvar zaslona, a ne zbirke, pa ne
    idu u datoteku uz zbirku nego ostaju samo u `localStorage`. */
 const KLJUC_SIRINE = "lucijanka.glazba.sirine";
+/* Kad su složeni popisi s računala koji su zadnji put stigli kroz mapu. Isti se
+   ne spajaju dvaput, da se ono što je na mobitelu maknuto ne vraća samo. */
+const KLJUC_POPISI = "lucijanka.glazba.popisiIzMape";
 
 /* Mjere stupaca. Zbirka povučena ispod `USKA_PRAG` skupi se u uski stupac sa
    samim omotima, kao u glazbenim programima; glavni stupac pritom uvijek
@@ -153,6 +160,13 @@ const GLAVNO_NAJMANJE = 420;
    iza gornje tražilice, jer se traži po svemu. */
 const HRVATSKE = "hrvatske";
 const OSTALE = "ostale";
+/* Uz njih još jedna glavna mapa, samo za zvukove igre Blunt Force Lab (`jezik: "bfl"`):
+   pucnji i čahure da ne iskaču usred pjesama kad se „Sve ostale” pusti
+   nasumce. Stoji u zbirci samo dok u njoj ičega ima. */
+const BFL = "bfl";
+/* I još jedna, za glazbu igre (pjesme, ne zvukovi): `jezik: "bflglazba"`, mapa „BFL glazba”.
+   Isto kao zvukovi: stoji u zbirci samo dok u njoj ičega ima. */
+const BFL_GLAZBA = "bflglazba";
 
 /* Slaganje glagola s brojem: „1 pjesma ostaje”, „3 pjesme ostaju”, „5 pjesama
    ostaje”. Imenicu slaže `pjesama()`, a ovo samo ono oko nje. */
@@ -255,13 +269,13 @@ function stil(v) {
   return /** @type {any} */ (v);
 }
 
-/** @param {{ slika?: string, ime: string, mozaik?: string[], klasa?: string }} props */
-function Omot({ slika, ime, mozaik, klasa }) {
+/** @param {{ slika?: string, ime: string, mozaik?: string[], klasa?: string, velik?: boolean }} props */
+function Omot({ slika, ime, mozaik, klasa, velik }) {
   const boje = stil({ "--ton": ton(ime), "--ton2": (ton(ime) + 40) % 360 });
   if (slika) {
     return (
       <div className={"gomot " + (klasa || "")} style={boje}>
-        <img src={omotAdresa(slika)} alt="" loading="lazy" />
+        <Slika ime={slika} veliki={velik} />
       </div>
     );
   }
@@ -269,7 +283,7 @@ function Omot({ slika, ime, mozaik, klasa }) {
     return (
       <div className={"gomot mozaik " + (klasa || "")} style={boje}>
         {mozaik.slice(0, 4).map((s, i) => (
-          <img key={i} src={omotAdresa(s)} alt="" loading="lazy" />
+          <Slika key={i} ime={s} veliki={velik} />
         ))}
       </div>
     );
@@ -279,7 +293,7 @@ function Omot({ slika, ime, mozaik, klasa }) {
   if (mozaik && mozaik.length) {
     return (
       <div className={"gomot " + (klasa || "")} style={boje}>
-        <img src={omotAdresa(mozaik[0])} alt="" loading="lazy" />
+        <Slika ime={mozaik[0]} veliki={velik} />
       </div>
     );
   }
@@ -336,6 +350,26 @@ function Vrijeme({ t }) {
       />
       <span>{mmss(trajanje)}</span>
     </div>
+  );
+}
+
+/**
+ * Velika tipka „Ponavljaj ovu pjesmu”: jedan pritisak i pjesma se vrti dok se
+ * ne pritisne opet.
+ *
+ * @param {{ t: (s: string) => string, ukljuceno: boolean }} props
+ */
+function PonoviPjesmu({ t, ukljuceno }) {
+  return (
+    <button
+      type="button"
+      className="gponovipjesmu"
+      aria-pressed={ukljuceno}
+      onClick={() => svirac.prebaciPonavljanjePjesme()}
+    >
+      <Repeat1 size={18} aria-hidden="true" />
+      <span>{ukljuceno ? t("Pjesma se ponavlja") : t("Ponavljaj ovu pjesmu")}</span>
+    </button>
   );
 }
 
@@ -565,6 +599,8 @@ export default function Glazba() {
      zbirci, a kad se tražilica isprazni, vraća se ondje gdje se bilo. */
   const prijeTrazenja = useRef(/** @type {{ vrsta: string, id: string } | null} */ (null));
   const glavnoRef = useRef(/** @type {HTMLElement | null} */ (null));
+  /* Mjesto popisa i visina retka, iz `Retci.jsx`. */
+  const mjeraRedaka = useRef(/** @type {{ vrh: () => number, visina: number } | null} */ (null));
   /* Kad je čovjek zadnji put sam pomicao popis. Dok ga pomiče, sljedeća pjesma
      ne smije ga odvući natrag na sebe. */
   const rucnoPomaknuto = useRef(0);
@@ -607,6 +643,20 @@ export default function Glazba() {
     () => typeof window === "undefined" || window.innerWidth >= 1280,
   );
   const [zbirkaOtvorena, setZbirkaOtvorena] = useState(false);
+  /* Na mobitelu je zbirka ladica izvan zaslona. Ne slaže se dok se prvi put ne
+     otvori, da Lucify pri otvaranju ne crta ono što se ne vidi. */
+  const [crtajZbirku, setCrtajZbirku] = useState(
+    () => typeof window === "undefined" || window.innerWidth > 1000,
+  );
+  useEffect(() => {
+    if (crtajZbirku) return undefined;
+    if (zbirkaOtvorena) setCrtajZbirku(true);
+    const naMjeru = () => {
+      if (window.innerWidth > 1000) setCrtajZbirku(true);
+    };
+    window.addEventListener("resize", naMjeru);
+    return () => window.removeEventListener("resize", naMjeru);
+  }, [crtajZbirku, zbirkaOtvorena]);
   const [dodajOtvoren, setDodajOtvoren] = useState(false);
   /* Poveznica podijeljena iz YouTubea, na Androidu. Ide u polje okvira. */
   const [podijeljeno, setPodijeljeno] = useState("");
@@ -621,6 +671,8 @@ export default function Glazba() {
   const [noviPopisZa, setNoviPopisZa] = useState(/** @type {string[] | null} */ (null));
   const [novoIme, setNovoIme] = useState("");
 
+  const otvorenoNaZadnjoj = useRef(false);
+
   /* Popis se dohvaća pri otvaranju, ali i nakon svakoga preuzimanja, pa stoji
      u zasebnoj funkciji. Tako nova pjesma uđe u „Sve pjesme” odmah, bez
      osvježavanja stranice. */
@@ -628,8 +680,7 @@ export default function Glazba() {
     () =>
       /* Dva izvora, ista dalja obrada. Gdje ima poslužitelja, popis je datoteka
          koja se dohvaća; gdje ga nema, popis je ono što je uvoz ostavio na
-         uređaju, a uz njega se otvore i omoti, prije prvoga prikaza, da prvi
-         prikaz ima što nacrtati. */
+         uređaju, uz ono što stoji u mapi s pjesmama. */
       (NA_UREDAJU
         ? zbirkaUredaja()
         : fetch(KORIJEN + "glazba/popis.json", { cache: "no-cache" }).then((o) =>
@@ -644,7 +695,24 @@ export default function Glazba() {
           /* Svirač dobiva isti popis, jer bez njega ne zna ni gdje je koja
              datoteka ni koja je sljedeća. Odatle se vraća i zadnja pjesma iz
              prošloga posjeta, jer se tek s popisom zna koja je. */
-          svirac.postaviZbirku((p && p.pjesme) || []);
+          const pjesme = (p && p.pjesme) || [];
+          svirac.postaviZbirku(pjesme);
+          /* Lucify se otvara ondje gdje je zadnja pjesma svirala, a ne uvijek
+             na istoj mapi. Samo jednom: poslije toga čovjek ide kamo hoće. */
+          if (!otvorenoNaZadnjoj.current && pjesme.length) {
+            otvorenoNaZadnjoj.current = true;
+            const { sada: zadnja, izvor: odakle } = svirac.glavno();
+            if (zadnja) {
+              const j = ucitaj(KLJUC_JEZICI, {})[zadnja.id] || zadnja.jezik;
+              const mapa = j === "hr" ? HRVATSKE : j === BFL || j === BFL_GLAZBA ? j : OSTALE;
+              setOtvoreno({ vrsta: "", id: odakle && odakle !== "sve" ? odakle : mapa });
+            }
+          }
+          const stigli = p && p.popisi;
+          if (stigli && stigli.vrijeme > ucitaj(KLJUC_POPISI, 0)) {
+            spremi(KLJUC_POPISI, stigli.vrijeme);
+            setListe((l) => spojiListe(l, stigli.liste));
+          }
           setUcitavam(false);
         })
         .catch(() => setUcitavam(false)),
@@ -653,6 +721,15 @@ export default function Glazba() {
 
   useEffect(() => {
     ucitajPopis();
+  }, [ucitajPopis]);
+
+  /* Pjesme povučene s računala uđu same, i dok je Lucify otvoren. */
+  useEffect(() => {
+    if (!ANDROID) return undefined;
+    return pratiMapu(ucitajPopis, () => {
+      const { sada: zadnja } = svirac.glavno();
+      return zadnja ? zadnja.id : "";
+    });
   }, [ucitajPopis]);
 
   /* Na Androidu se Lucifyju poveznica dade podijeliti iz YouTubea („Dijeli” →
@@ -798,7 +875,10 @@ export default function Glazba() {
 
   /** Kojoj glavnoj mapi pjesma pripada: što je čovjek premjestio, pa što piše u popisu. */
   const glavnaMapa = useCallback(
-    (/** @type {any} */ p) => ((jezici[p.id] || p.jezik) === "hr" ? HRVATSKE : OSTALE),
+    (/** @type {any} */ p) => {
+      const j = jezici[p.id] || p.jezik;
+      return j === "hr" ? HRVATSKE : j === BFL ? BFL : j === BFL_GLAZBA ? BFL_GLAZBA : OSTALE;
+    },
     [jezici],
   );
 
@@ -820,6 +900,14 @@ export default function Glazba() {
       },
       { id: "sve", naslov: t("Sve pjesme"), vrsta: "sve", pjesme: sve.map((p) => p.id) },
     ];
+    const zvukovi = sve.filter((p) => glavnaMapa(p) === BFL).map((p) => p.id);
+    if (zvukovi.length) {
+      out.splice(3, 0, { id: BFL, naslov: nazivi[BFL] || t("BFL zvukovi"), vrsta: "mapa", pjesme: zvukovi });
+    }
+    const glazba = sve.filter((p) => glavnaMapa(p) === BFL_GLAZBA).map((p) => p.id);
+    if (glazba.length) {
+      out.splice(3, 0, { id: BFL_GLAZBA, naslov: nazivi[BFL_GLAZBA] || t("BFL glazba"), vrsta: "mapa", pjesme: glazba });
+    }
     for (const l of liste) out.push({ ...l, vrsta: "lista" });
     for (const p of (zbirka && zbirka.police) || []) out.push({ ...p, vrsta: "izvodac" });
     return slozi(out, poredakPolica);
@@ -989,27 +1077,18 @@ export default function Glazba() {
   const pokaziSviranu = useCallback(
     (kako, samoAkoNijeVidljiv) => {
       const okvir = glavnoRef.current;
-      if (!okvir || !sada) return;
-      /* Po razredu, a ne po oznaci pjesme: ista pjesma u popisu zna stajati
-         dvaput, a zelen je samo redak s kojega svira. */
-      const redak = /** @type {HTMLElement | null} */ (okvir.querySelector(".gredak.pjesma.sada"));
-      if (!redak) return;
+      const mjera = mjeraRedaka.current;
+      if (!okvir || !mjera || sadaRedak < 0) return;
+      /* Računa se po mjestu u popisu, a ne po samom retku: njega u stranici
+         nema dok je izvan pogleda. */
+      const o = okvir.getBoundingClientRect();
+      const vrh = mjera.vrh() + sadaRedak * mjera.visina;
       if (samoAkoNijeVidljiv) {
-        const o = okvir.getBoundingClientRect();
-        const r = redak.getBoundingClientRect();
         /* Gore stoji zaglavlje stupaca, a dolje na mobitelu svirač. */
         const dno = Math.min(o.bottom, window.innerHeight) - 8;
-        if (r.top >= o.top + 44 && r.bottom <= dno) return;
+        if (vrh >= o.top + 44 && vrh + mjera.visina <= dno) return;
       }
-      const o = okvir.getBoundingClientRect();
-      const r = redak.getBoundingClientRect();
-      /* Popis ne klizi uvijek sam: na mobitelu klizi cijeli prikaz, pa se tada
-         prepušta pregledniku da nađe što treba pomaknuti. */
-      if (okvir.scrollHeight <= okvir.clientHeight) {
-        redak.scrollIntoView({ block: "center" });
-        return;
-      }
-      const cilj = Math.max(0, okvir.scrollTop + r.top - o.top - (o.height - r.height) / 2);
+      const cilj = Math.max(0, okvir.scrollTop + vrh - o.top - (o.height - mjera.visina) / 2);
       if (kako === "odmah") {
         okvir.scrollTop = cilj;
         return;
@@ -1022,11 +1101,11 @@ export default function Glazba() {
         if (Math.abs(okvir.scrollTop - cilj) > 4) okvir.scrollTop = cilj;
       }, 900);
     },
-    [sada],
+    [sadaRedak],
   );
 
   /* Otvori li se popis u kojem svira ono što svira, popis se otvara na njoj. */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ucitavam) return;
     pokaziSviranu("odmah", false);
     // Samo pri otvaranju police; sljedeća pjesma ima svoj učinak ispod.
@@ -1331,7 +1410,16 @@ export default function Glazba() {
 
   /** Izvorno ime stalne police, ono koje vrijedi kad vlastitoga nema. @param {string} id */
   const izvornoIme = useCallback(
-    (id) => (id === "srca" ? t("Označeno srcem") : id === HRVATSKE ? t("Hrvatske pjesme") : t("Sve ostale pjesme")),
+    (id) =>
+      id === "srca"
+        ? t("Označeno srcem")
+        : id === HRVATSKE
+          ? t("Hrvatske pjesme")
+          : id === BFL
+            ? t("BFL zvukovi")
+            : id === BFL_GLAZBA
+              ? t("BFL glazba")
+              : t("Sve ostale pjesme"),
     [t],
   );
 
@@ -1464,6 +1552,7 @@ export default function Glazba() {
     NA_UREDAJU && uvozOtvoren ? (
       <Suspense fallback={null}>
         <Uvoz
+          ukupno={sve.length}
           naZatvori={() => setUvozOtvoren(false)}
           naUvezeno={(/** @type {any} */ r) => {
             const stigle = ((r && r.liste) || []).filter(
@@ -1640,6 +1729,21 @@ export default function Glazba() {
           </button>
           {tipkaDodaj()}
           {tipkaUvoz()}
+          {/* Pripremi nove pjesme i otvori dva prozora: povuku se iz jednoga u
+              drugi, i to je cijeli prijenos na mobitel (`electron/mobitel.mjs`). */}
+          {NAMJENSKA ? (
+            <button
+              type="button"
+              className="gdodajtipka"
+              aria-label={t("Na mobitel")}
+              onClick={() => {
+                fetch("/mobitel", { method: "POST" }).catch(() => {});
+              }}
+            >
+              <Smartphone size={17} aria-hidden="true" />
+              <span>{t("Na mobitel")}</span>
+            </button>
+          ) : null}
           {/* Samo na objavljenoj stranici: ondje se pjesma ne može preuzeti
               poveznicom, jer iza stranice nema ni yt-dlpa ni ffmpega. Zbirka se
               ondje unosi gotova, a slaže je namjenska aplikacija. Tko je već u
@@ -1763,7 +1867,7 @@ export default function Glazba() {
           </div>
 
           <div className="gpopis">
-            {viđene.map((p) => {
+            {(crtajZbirku ? viđene : []).map((p) => {
               const prve = omotiPolica.get(p.id) || [];
               const ovdjeSvira = p.id === policaKojaSvira;
               return (
@@ -1834,7 +1938,7 @@ export default function Glazba() {
                 </button>
               );
             })}
-            {viđene.length === 0 ? <p className="gprazno">{t("Ništa pod tim imenom.")}</p> : null}
+            {crtajZbirku && viđene.length === 0 ? <p className="gprazno">{t("Ništa pod tim imenom.")}</p> : null}
           </div>
         </nav>
 
@@ -1850,6 +1954,7 @@ export default function Glazba() {
         >
           <header className="gzaglavlje" style={stil({ "--ton": ton(polica.naslov) })}>
             <Omot
+              velik
               ime={polica.naslov}
               mozaik={polica.vrsta === "izvodac" ? mozaik.slice(0, 1) : mozaik}
             />
@@ -2013,26 +2118,29 @@ export default function Glazba() {
               {zaglavlje("trajanje", t("Trajanje"), "kraj")}
             </div>
 
-            {prikazane.map((p, i) => {
-              const jeSada = i === sadaRedak;
-              return (
-                <Redak
-                  key={kljucevi[i]}
-                  p={p}
-                  i={i}
-                  mjesto={mjesta[i]}
-                  jeSada={jeSada}
-                  tece={jeSada && svira}
-                  srcem={srcaSkup.has(p.id)}
-                  otvoren={!!jelovnik && jelovnik.id === p.id && jelovnik.mjesto === mjesta[i]}
-                  mreza={mreza}
-                  t={t}
-                  naPusti={pustiRedak}
-                  naSrce={srce}
-                  naJelovnik={otvoriJelovnik}
-                />
-              );
-            })}
+            <Retci broj={prikazane.length} mjera={mjeraRedaka}>
+              {(i) => {
+                const p = prikazane[i];
+                const jeSada = i === sadaRedak;
+                return (
+                  <Redak
+                    key={kljucevi[i]}
+                    p={p}
+                    i={i}
+                    mjesto={mjesta[i]}
+                    jeSada={jeSada}
+                    tece={jeSada && svira}
+                    srcem={srcaSkup.has(p.id)}
+                    otvoren={!!jelovnik && jelovnik.id === p.id && jelovnik.mjesto === mjesta[i]}
+                    mreza={mreza}
+                    t={t}
+                    naPusti={pustiRedak}
+                    naSrce={srce}
+                    naJelovnik={otvoriJelovnik}
+                  />
+                );
+              }}
+            </Retci>
 
             {prikazane.length === 0 ? (
               trazi.trim() ? (
@@ -2065,7 +2173,9 @@ export default function Glazba() {
                         {t("Najlakše ide poveznicom s YouTubea, tipkom")} <b>{t("Dodaj pjesmu")}</b>,{" "}
                         {t("ili iz same aplikacije YouTube: Dijeli → Lucify.")}
                       </p>
-                      <p>{t("Zbirka s računala unosi se tipkom")} <b>{t("Zbirka")}</b>.</p>
+                      <p>
+                        {t("S računala: spoji mobitel USB-om, u Lucifyju na računalu stisni „Na mobitel” i povuci pjesme.")}
+                      </p>
                       <p className="gpraznotipke">
                         {tipkaDodaj()}
                         {tipkaUvoz()}
@@ -2123,9 +2233,10 @@ export default function Glazba() {
             </div>
             {sada ? (
               <>
-                <Omot ime={sada.naslov} slika={sada.omot} klasa="veliki" />
+                <Omot ime={sada.naslov} slika={sada.omot} klasa="veliki" velik />
                 <div className="gime">{sada.naslov}</div>
                 <div className="izvodac">{sada.izvodac}</div>
+                <PonoviPjesmu t={t} ukljuceno={ponovi === "jedna"} />
 
                 {sada.razdoblje || sada.biljeska ? (
                   <div className="gkartica">
@@ -2217,7 +2328,7 @@ export default function Glazba() {
         <div className="gsada">
           {sada ? (
             <>
-              <Omot ime={sada.naslov} slika={sada.omot} />
+              <Omot ime={sada.naslov} slika={sada.omot} velik={puniSvirac} />
               <span className="tekst">
                 <b>{sada.naslov}</b>
                 <span>{sada.izvodac}</span>
@@ -2301,6 +2412,9 @@ export default function Glazba() {
 
           <Vrijeme t={t} />
         </div>
+
+        {/* Samo u otvorenom sviraču na mobitelu; na računalu stoji u ploči „Sad svira”. */}
+        {sada ? <PonoviPjesmu t={t} ukljuceno={ponovi === "jedna"} /> : null}
 
         <Glasnoca t={t} />
       </div>
@@ -2531,17 +2645,20 @@ export default function Glazba() {
           {poId.get(jelovnik.id) ? (
             <>
               <hr />
-              <button
-                type="button"
-                onClick={() => {
-                  premjesti(poId.get(jelovnik.id));
-                  setJelovnik(null);
-                }}
-              >
-                {glavnaMapa(poId.get(jelovnik.id)) === HRVATSKE
-                  ? t("Premjesti u Sve ostale pjesme")
-                  : t("Premjesti u Hrvatske pjesme")}
-              </button>
+              {/* Zvuk igre ne seli se među pjesme. */}
+              {glavnaMapa(poId.get(jelovnik.id)) !== BFL ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    premjesti(poId.get(jelovnik.id));
+                    setJelovnik(null);
+                  }}
+                >
+                  {glavnaMapa(poId.get(jelovnik.id)) === HRVATSKE
+                    ? t("Premjesti u Sve ostale pjesme")
+                    : t("Premjesti u Hrvatske pjesme")}
+                </button>
+              ) : null}
               {poId.get(jelovnik.id).yt && mreza ? (
                 <a
                   href={"https://www.youtube.com/watch?v=" + poId.get(jelovnik.id).yt}

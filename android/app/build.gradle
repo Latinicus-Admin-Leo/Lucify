@@ -53,10 +53,11 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             if (kljuc('storeFile', 'LUCIFY_KEYSTORE')) signingConfig signingConfigs.release
             /* Python i ffmpeg su za svaki procesor zaseban primjerak od
-               tridesetak megabajta. Mobiteli su danas redom arm64.
+               tridesetak megabajta. Jeftiniji mobiteli znaju imati 32-bitni Android
+               i na novijem procesoru, pa idu oba ARM-a.
                `-PlucifyAbi=x86_64` složi izdanje za emulator: ondje prevoditelj
                ARM-a pokrene aplikaciju, ali ne i Python iz nje. */
-            ndk { abiFilters((project.findProperty('lucifyAbi') ?: 'arm64-v8a').toString()) }
+            ndk { abiFilters(*(project.findProperty('lucifyAbi') ?: 'arm64-v8a,armeabi-v7a').toString().split(',')) }
         }
         debug {
             /* Uz to i x86_64, za emulator na računalu. */
